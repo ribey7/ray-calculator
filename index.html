@@ -129,17 +129,23 @@
 const currentEl = document.getElementById('current');
 const historyEl = document.getElementById('history');
 
-let current = '0';     // 目前輸入的數字（字串）
-let previous = null;   // 前一個運算元
-let operator = null;   // 待執行的運算子
-let justEvaluated = false;
+// tokens 是交錯的算式串，例如 [2, '+', 3, '*']；current 是正在輸入的數字
+let tokens = [];
+let current = '0';
+let awaitingOperand = false; // 剛按完運算子，下個數字要另起
+let justEvaluated = false;   // 剛按完等號
+let errored = false;
 
 const SYMBOL = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+const PREC = { '+': 1, '-': 1, '*': 2, '/': 2 };
+
+function disp(t) {
+  return typeof t === 'number' ? format(t) : SYMBOL[t];
+}
 
 function render() {
   currentEl.textContent = current;
-  historyEl.textContent =
-    previous !== null && operator ? `${format(previous)} ${SYMBOL[operator]}` : '';
+  historyEl.textContent = tokens.map(disp).join(' ');
 }
 
 function format(n) {
@@ -149,13 +155,23 @@ function format(n) {
   return String(rounded);
 }
 
+// 開始輸入新的運算元前，先決定要不要清掉畫面上的舊值
+function beginOperand() {
+  if (errored) clearAll();
+  if (awaitingOperand || justEvaluated) {
+    current = '0';
+    awaitingOperand = false;
+    justEvaluated = false;
+  }
+}
+
 function inputNumber(d) {
-  if (justEvaluated) { current = '0'; justEvaluated = false; }
+  beginOperand();
   current = current === '0' ? d : current + d;
 }
 
 function inputDot() {
-  if (justEvaluated) { current = '0'; justEvaluated = false; }
+  beginOperand();
   if (!current.includes('.')) current += '.';
 }
 
@@ -168,46 +184,88 @@ function compute(a, b, op) {
   }
 }
 
-function chooseOperator(op) {
-  if (operator !== null && !justEvaluated) {
-    const result = compute(previous, parseFloat(current), operator);
-    current = format(result);
-    previous = isFinite(result) ? result : null;
-  } else {
-    previous = parseFloat(current);
+// 兩趟求值：先掃過 × ÷，再由左至右做 + −
+function evaluateAll(list) {
+  const t = list.slice();
+  for (let i = 1; i < t.length; i += 2) {
+    if (t[i] === '*' || t[i] === '/') {
+      t.splice(i - 1, 3, compute(t[i - 1], t[i + 1], t[i]));
+      i -= 2;
+    }
   }
-  operator = op;
-  justEvaluated = true; // 下一個數字輸入時重新開始
+  let acc = t[0];
+  for (let i = 1; i < t.length; i += 2) acc = compute(acc, t[i + 1], t[i]);
+  return acc;
+}
+
+function fail() {
+  tokens = [];
+  current = '錯誤';
+  awaitingOperand = false;
+  justEvaluated = false;
+  errored = true;
+}
+
+function chooseOperator(op) {
+  if (errored) return;
+  if (awaitingOperand) { tokens[tokens.length - 1] = op; return; } // 連按運算子只換最後一個
+
+  tokens.push(parseFloat(current));
+  // 只化簡優先級不低於新運算子的部分：2 × 3 + 可先得 6，但 2 + 3 × 不行
+  while (tokens.length >= 3 && PREC[tokens[tokens.length - 2]] >= PREC[op]) {
+    const b = tokens.pop(), o = tokens.pop(), a = tokens.pop();
+    const v = compute(a, b, o);
+    if (!isFinite(v)) { fail(); return; }
+    tokens.push(v);
+  }
+  current = format(tokens[tokens.length - 1]);
+  tokens.push(op);
+  awaitingOperand = true;
+  justEvaluated = false;
 }
 
 function equals() {
-  if (operator === null || previous === null) return;
-  const result = compute(previous, parseFloat(current), operator);
-  historyEl.textContent = `${format(previous)} ${SYMBOL[operator]} ${current} =`;
+  if (errored || tokens.length === 0) return;
+  const all = tokens.concat([parseFloat(current)]);
+  const expr = all.map(disp).join(' ');
+  const result = evaluateAll(all);
+  if (!isFinite(result)) {
+    fail();
+    historyEl.textContent = `${expr} =`;
+    currentEl.textContent = current;
+    return true;
+  }
+  tokens = [];
   current = format(result);
-  previous = null;
-  operator = null;
+  awaitingOperand = false;
   justEvaluated = true;
+  historyEl.textContent = `${expr} =`;
   currentEl.textContent = current;
   return true; // 已自行更新畫面
 }
 
 function clearAll() {
-  current = '0'; previous = null; operator = null; justEvaluated = false;
+  tokens = [];
+  current = '0';
+  awaitingOperand = false;
+  justEvaluated = false;
+  errored = false;
 }
 
 function backspace() {
-  if (justEvaluated) return;
+  if (errored || awaitingOperand || justEvaluated) return;
   current = current.length > 1 ? current.slice(0, -1) : '0';
 }
 
 function toggleSign() {
-  if (current === '0') return;
+  if (errored || awaitingOperand || current === '0') return;
   current = current.startsWith('-') ? current.slice(1) : '-' + current;
 }
 
 function percent() {
+  if (errored || awaitingOperand) return;
   current = format(parseFloat(current) / 100);
+  justEvaluated = false;
 }
 
 function handle(action, value) {
