@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>簡易計算機</title>
+<style>
+  :root {
+    --bg: #16181d;
+    --panel: #1f2229;
+    --key: #2a2e37;
+    --key-hover: #343943;
+    --accent: #f5a524;
+    --accent-hover: #ffb63f;
+    --fn: #3a3f4b;
+    --text: #f4f5f7;
+    --muted: #8b90a0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    font-family: "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+    color: var(--text);
+  }
+  .calc {
+    width: 320px;
+    background: var(--panel);
+    border-radius: 16px;
+    padding: 18px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.45);
+  }
+  .display {
+    background: #12141a;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+    text-align: right;
+    overflow: hidden;
+  }
+  .history {
+    min-height: 20px;
+    font-size: 14px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .current {
+    font-size: 36px;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  button {
+    height: 58px;
+    border: none;
+    border-radius: 12px;
+    background: var(--key);
+    color: var(--text);
+    font-size: 20px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background .12s, transform .06s;
+    user-select: none;
+  }
+  button:hover { background: var(--key-hover); }
+  button:active { transform: scale(.96); }
+  button.fn { background: var(--fn); font-size: 18px; }
+  button.fn:hover { background: #474d5b; }
+  button.op { background: var(--accent); color: #1a1200; font-weight: 700; }
+  button.op:hover { background: var(--accent-hover); }
+  button.span2 { grid-column: span 2; }
+  .hint {
+    margin-top: 12px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+  <div class="calc">
+    <div class="display">
+      <div class="history" id="history"></div>
+      <div class="current" id="current">0</div>
+    </div>
+    <div class="keys">
+      <button class="fn" data-action="clear">AC</button>
+      <button class="fn" data-action="sign">+/−</button>
+      <button class="fn" data-action="percent">%</button>
+      <button class="op" data-op="/">÷</button>
+
+      <button data-num="7">7</button>
+      <button data-num="8">8</button>
+      <button data-num="9">9</button>
+      <button class="op" data-op="*">×</button>
+
+      <button data-num="4">4</button>
+      <button data-num="5">5</button>
+      <button data-num="6">6</button>
+      <button class="op" data-op="-">−</button>
+
+      <button data-num="1">1</button>
+      <button data-num="2">2</button>
+      <button data-num="3">3</button>
+      <button class="op" data-op="+">+</button>
+
+      <button data-num="0">0</button>
+      <button data-action="dot">.</button>
+      <button class="fn" data-action="back">⌫</button>
+      <button class="op" data-action="equals">=</button>
+    </div>
+    <div class="hint">支援鍵盤輸入：數字 · + - * / · Enter · Esc · Backspace</div>
+  </div>
+
+<script>
+const currentEl = document.getElementById('current');
+const historyEl = document.getElementById('history');
+
+let current = '0';     // 目前輸入的數字（字串）
+let previous = null;   // 前一個運算元
+let operator = null;   // 待執行的運算子
+let justEvaluated = false;
+
+const SYMBOL = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+
+function render() {
+  currentEl.textContent = current;
+  historyEl.textContent =
+    previous !== null && operator ? `${format(previous)} ${SYMBOL[operator]}` : '';
+}
+
+function format(n) {
+  if (!isFinite(n)) return '錯誤';
+  // 避免浮點誤差殘尾，例如 0.1 + 0.2
+  const rounded = parseFloat(n.toPrecision(12));
+  return String(rounded);
+}
+
+function inputNumber(d) {
+  if (justEvaluated) { current = '0'; justEvaluated = false; }
+  current = current === '0' ? d : current + d;
+}
+
+function inputDot() {
+  if (justEvaluated) { current = '0'; justEvaluated = false; }
+  if (!current.includes('.')) current += '.';
+}
+
+function compute(a, b, op) {
+  switch (op) {
+    case '+': return a + b;
+    case '-': return a - b;
+    case '*': return a * b;
+    case '/': return b === 0 ? NaN : a / b;
+  }
+}
+
+function chooseOperator(op) {
+  if (operator !== null && !justEvaluated) {
+    const result = compute(previous, parseFloat(current), operator);
+    current = format(result);
+    previous = isFinite(result) ? result : null;
+  } else {
+    previous = parseFloat(current);
+  }
+  operator = op;
+  justEvaluated = true; // 下一個數字輸入時重新開始
+}
+
+function equals() {
+  if (operator === null || previous === null) return;
+  const result = compute(previous, parseFloat(current), operator);
+  historyEl.textContent = `${format(previous)} ${SYMBOL[operator]} ${current} =`;
+  current = format(result);
+  previous = null;
+  operator = null;
+  justEvaluated = true;
+  currentEl.textContent = current;
+  return true; // 已自行更新畫面
+}
+
+function clearAll() {
+  current = '0'; previous = null; operator = null; justEvaluated = false;
+}
+
+function backspace() {
+  if (justEvaluated) return;
+  current = current.length > 1 ? current.slice(0, -1) : '0';
+}
+
+function toggleSign() {
+  if (current === '0') return;
+  current = current.startsWith('-') ? current.slice(1) : '-' + current;
+}
+
+function percent() {
+  current = format(parseFloat(current) / 100);
+}
+
+function handle(action, value) {
+  if (action === 'num') { inputNumber(value); render(); return; }
+  if (action === 'op')  { chooseOperator(value); render(); return; }
+
+  switch (action) {
+    case 'dot':     inputDot(); break;
+    case 'clear':   clearAll(); break;
+    case 'back':    backspace(); break;
+    case 'sign':    toggleSign(); break;
+    case 'percent': percent(); break;
+    case 'equals':  if (equals()) return; break;
+  }
+  render();
+}
+
+document.querySelectorAll('button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.num) handle('num', btn.dataset.num);
+    else if (btn.dataset.op) handle('op', btn.dataset.op);
+    else handle(btn.dataset.action);
+  });
+});
+
+document.addEventListener('keydown', e => {
+  const k = e.key;
+  if (k >= '0' && k <= '9') handle('num', k);
+  else if (['+', '-', '*', '/'].includes(k)) handle('op', k);
+  else if (k === '.' || k === ',') handle('dot');
+  else if (k === 'Enter' || k === '=') { e.preventDefault(); handle('equals'); }
+  else if (k === 'Backspace') handle('back');
+  else if (k === 'Escape') handle('clear');
+  else if (k === '%') handle('percent');
+});
+
+render();
+</script>
+</body>
+</html>
